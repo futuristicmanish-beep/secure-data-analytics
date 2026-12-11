@@ -1,0 +1,7 @@
+customer_id,age,income,city,purchased
+1,25,35000,Chennai,yes
+2,,42000,Coimbatore,no
+3,31,,Erode,yes
+4,29,51000,Chennai,no
+4,29,51000,Chennai,no
+5,42,61000,Madurai,yes

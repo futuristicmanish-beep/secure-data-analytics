@@ -322,6 +322,15 @@ if len(dataframe.columns) == 0:
     st.warning("The selected dataset contains no columns.")
     st.stop()
 
+if dataframe.columns.duplicated().any():
+    st.warning(
+        "This dataset contains duplicate column names. "
+        "Please rename duplicate columns before processing."
+    )
+    st.stop()
+
+dataframe.columns = [str(column) for column in dataframe.columns]
+
 
 cleaned_session_df = st.session_state.get(f"cleaning_df_{dataset_id}")
 
@@ -700,20 +709,19 @@ if processed_df.empty:
     )
 
 columns_key = f"processing_selected_columns_{dataset_id}"
-if columns_key in st.session_state:
+if columns_key not in st.session_state:
+    st.session_state[columns_key] = list(processed_df.columns)
+else:
     valid_saved = [
         col for col in st.session_state[columns_key]
         if col in processed_df.columns
     ]
-    if not valid_saved:
-        st.session_state[columns_key] = list(processed_df.columns)
-    elif len(valid_saved) != len(st.session_state[columns_key]):
+    if len(valid_saved) != len(st.session_state[columns_key]):
         st.session_state[columns_key] = valid_saved
 
 selected_columns = st.multiselect(
     "Choose columns to display and export",
     options=list(processed_df.columns),
-    default=list(processed_df.columns),
     key=columns_key,
 )
 

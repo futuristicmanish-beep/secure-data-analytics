@@ -1,0 +1,51 @@
+order_id,customer_name,region,category,units_sold,unit_price,discount_pct,order_date,status
+ORD-1001,Aarav Sharma,North,Electronics,4,299.99,5,2026-01-04,Delivered
+ORD-1002,Meera Nair,South,Office Supplies,12,18.50,0,2026-01-05,Delivered
+ORD-1003,Rohan Verma,West,Furniture,2,450.00,10,2026-01-06,Shipped
+ORD-1004,Priya Patel,East,Electronics,,149.00,5,2026-01-07,Delivered
+ORD-1005,Kabir Singh,North,Software,8,79.99,0,2026-01-08,Delivered
+ORD-1006,Ananya Iyer,South,Furniture,1,620.00,15,2026-01-09,Cancelled
+ORD-1007,Vikram Rao,West,Office Supplies,25,12.75,,2026-01-10,Delivered
+ORD-1008,Sneha Kulkarni,,Electronics,3,389.50,5,2026-01-11,Delivered
+ORD-1009,Arjun Mehta,North,Software,15,49.00,10,2026-01-12,Shipped
+ORD-1010,Divya Menon,South,Electronics,6,199.99,0,2026-01-13,Delivered
+ORD-1001,Aarav Sharma,North,Electronics,4,299.99,5,2026-01-04,Delivered
+ORD-1011,Nikhil Joshi,East,Furniture,3,310.00,5,2026-01-14,Delivered
+ORD-1012,Pooja Gupta,West,Office Supplies,18,,0,2026-01-15,Pending
+ORD-1013,Siddharth Bose,East,Software,5,129.99,10,2026-01-16,Delivered
+ORD-1014,Kavya Reddy,South,Electronics,2,749.00,15,2026-01-17,Delivered
+ORD-1015,Manish Tiwari,North,Office Supplies,30,9.50,0,2026-01-18,Delivered
+ORD-1016,Riya Deshmukh,West,Furniture,4,280.00,5,2026-01-19,Shipped
+ORD-1017,Aditya Malhotra,North,Electronics,7,159.00,,2026-01-20,Delivered
+ORD-1018,Neha Kapoor,East,Software,11,89.00,0,2026-01-21,Delivered
+ORD-1019,Karan Bansal,South,Office Supplies,14,22.00,5,2026-01-22,Delivered
+ORD-1020,Shruti Agarwal,West,Electronics,1,999.00,10,2026-01-23,Delivered
+ORD-1002,Meera Nair,South,Office Supplies,12,18.50,0,2026-01-05,Delivered
+ORD-1021,Tanvi Chawla,North,Furniture,2,510.00,5,2026-01-24,Pending
+ORD-1022,Rahul Saxena,East,Electronics,9,115.00,0,2026-01-25,Delivered
+ORD-1023,Isha Bhatia,South,Software,6,149.99,10,2026-01-26,Delivered
+ORD-1024,Varun Khanna,West,Office Supplies,,15.25,0,2026-01-27,Delivered
+ORD-1025,Deepika Sinha,North,Electronics,5,329.00,5,2026-01-28,Shipped
+ORD-1026,Gaurav Mishra,East,Furniture,3,415.00,10,2026-01-29,Delivered
+ORD-1027,Nandini Hegde,South,Software,10,65.00,0,2026-01-30,Delivered
+ORD-1028,Yashwant Jain,West,Electronics,4,249.50,5,2026-01-31,Delivered
+ORD-1029,Swati Pandey,North,Office Supplies,20,11.00,0,2026-02-01,Delivered
+ORD-1030,Pranav Gokhale,East,Electronics,8,179.00,5,2026-02-02,Cancelled
+ORD-1031,Aditi Chatterjee,,Furniture,2,540.00,10,2026-02-03,Delivered
+ORD-1032,Harshvardhan Roy,South,Software,12,95.00,0,2026-02-04,Delivered
+ORD-1033,Simran Kaur,North,Office Supplies,16,19.75,5,2026-02-05,Shipped
+ORD-1034,Devansh Kulkarni,West,Electronics,3,459.00,10,2026-02-06,Delivered
+ORD-1035,Pallavi Dubey,East,Software,7,110.00,,2026-02-07,Delivered
+ORD-1036,Omkar Sawant,South,Furniture,1,780.00,15,2026-02-08,Delivered
+ORD-1037,Ritika Sengupta,North,Electronics,6,219.00,5,2026-02-09,Pending
+ORD-1038,Tushar Nambiar,West,Office Supplies,22,14.50,0,2026-02-10,Delivered
+ORD-1039,Zoya Siddiqui,East,Electronics,5,349.00,5,2026-02-11,Delivered
+ORD-1040,Samarth Shetty,South,Software,9,85.00,0,2026-02-12,Delivered
+ORD-1014,Kavya Reddy,South,Electronics,2,749.00,15,2026-01-17,Delivered
+ORD-1041,Bhavna Menon,North,Furniture,4,365.00,10,2026-02-13,Shipped
+ORD-1042,Kunal Thakur,West,Electronics,,289.00,5,2026-02-14,Delivered
+ORD-1043,Aparna Das,East,Office Supplies,28,8.99,0,2026-02-15,Delivered
+ORD-1044,Mayank Tripathi,South,Software,14,59.99,5,2026-02-16,Delivered
+ORD-1045,Sanya Bedi,North,Electronics,3,499.00,10,2026-02-17,Delivered
+ORD-1046,Rishabh Chopra,West,Furniture,2,610.00,5,2026-02-18,Delivered
+ORD-1047,Kritika Ahuja,East,Software,11,99.00,0,2026-02-19,

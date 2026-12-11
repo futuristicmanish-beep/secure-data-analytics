@@ -8,6 +8,8 @@ import streamlit as st
 from components.auth_guard import require_login
 from components.sidebar import render_sidebar
 from components.ui_helpers import (
+    apply_theme_styles,
+    render_dataframe,
     render_step_tracker,
     render_empty_dataset_state,
 )
@@ -43,28 +45,28 @@ dark_mode = st.session_state.get("dark_mode", True)
 
 if dark_mode:
     colors = {
-        "background": "#081426",
-        "sidebar": "#0D1B2E",
-        "card": "#11243B",
-        "surface": "#0D1F35",
-        "border": "#203750",
-        "text": "#F1F5F9",
-        "muted": "#9BAFC5",
+        "background": "#1E1E22",
+        "sidebar": "#26272B",
+        "card": "#2D2F34",
+        "surface": "#25262A",
+        "border": "#3F424A",
+        "text": "#F3F4F6",
+        "muted": "#9CA3AF",
         "primary": "#3B82F6",
-        "grid": "#263D56",
+        "grid": "#3F424A",
     }
 
 else:
     colors = {
-        "background": "#F4F8FC",
-        "sidebar": "#EAF2FB",
+        "background": "#FFFFFF",
+        "sidebar": "#FFFFFF",
         "card": "#FFFFFF",
-        "surface": "#EAF2FB",
-        "border": "#D7E3F0",
-        "text": "#16324F",
-        "muted": "#60758B",
-        "primary": "#1769AA",
-        "grid": "#DCE7F2",
+        "surface": "#F9FAFB",
+        "border": "#E5E7EB",
+        "text": "#111827",
+        "muted": "#6B7280",
+        "primary": "#2563EB",
+        "grid": "#E5E7EB",
     }
 
 
@@ -78,7 +80,7 @@ st.markdown(
     }}
 
     .stApp {{
-        background: {colors["background"]};
+        background: {colors["background"]} !important;
         color: {colors["text"]};
     }}
 
@@ -243,6 +245,8 @@ st.markdown(
     """,
     unsafe_allow_html=True,
 )
+
+apply_theme_styles()
 
 
 selected_page = render_sidebar()
@@ -566,7 +570,7 @@ with st.expander(
     expanded=False,
 ):
 
-    st.dataframe(
+    render_dataframe(
         dataframe.head(10),
         width="stretch",
         hide_index=True,

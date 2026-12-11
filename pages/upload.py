@@ -5,7 +5,11 @@ import streamlit as st
 
 from components.auth_guard import require_login
 from components.sidebar import render_sidebar
-from components.ui_helpers import render_step_tracker
+from components.ui_helpers import (
+    apply_theme_styles,
+    render_dataframe,
+    render_step_tracker,
+)
 
 from services.file_service import (
     MAX_FILE_SIZE,
@@ -34,28 +38,28 @@ dark_mode = st.session_state.get("dark_mode", True)
 
 if dark_mode:
     colors = {
-        "background": "#081426",
-        "sidebar": "#0D1B2E",
-        "card": "#11243B",
-        "surface": "#0D1F35",
-        "border": "#203750",
-        "text": "#F1F5F9",
-        "muted": "#9BAFC5",
+        "background": "#1E1E22",
+        "sidebar": "#26272B",
+        "card": "#2D2F34",
+        "surface": "#25262A",
+        "border": "#3F424A",
+        "text": "#F3F4F6",
+        "muted": "#9CA3AF",
         "primary": "#3B82F6",
-        "grid": "#263D56",
+        "grid": "#3F424A",
     }
 
 else:
     colors = {
-        "background": "#F4F8FC",
-        "sidebar": "#EAF2FB",
+        "background": "#FFFFFF",
+        "sidebar": "#FFFFFF",
         "card": "#FFFFFF",
-        "surface": "#EAF2FB",
-        "border": "#D7E3F0",
-        "text": "#16324F",
-        "muted": "#60758B",
-        "primary": "#1769AA",
-        "grid": "#DCE7F2",
+        "surface": "#F9FAFB",
+        "border": "#E5E7EB",
+        "text": "#111827",
+        "muted": "#6B7280",
+        "primary": "#2563EB",
+        "grid": "#E5E7EB",
     }
 
 
@@ -100,7 +104,7 @@ st.markdown(
     }}
 
     .stApp {{
-        background: {colors["background"]};
+        background: {colors["background"]} !important;
         color: {colors["text"]};
     }}
 
@@ -299,6 +303,8 @@ st.markdown(
     unsafe_allow_html=True,
 )
 
+apply_theme_styles()
+
 
 selected_page = render_sidebar()
 
@@ -471,7 +477,7 @@ if uploaded_file is not None:
 
             if preview is not None and not preview.empty:
 
-                st.dataframe(
+                render_dataframe(
                     preview,
                     width="stretch",
                     hide_index=True,
@@ -503,7 +509,7 @@ if uploaded_file is not None:
 
                 missing_df = pd.DataFrame(missing_records)
 
-                st.dataframe(
+                render_dataframe(
                     missing_df,
                     width="stretch",
                     hide_index=True,
@@ -610,7 +616,7 @@ try:
 
         history_df = pd.DataFrame(history)
 
-        st.dataframe(
+        render_dataframe(
             history_df,
             width="stretch",
             hide_index=True,

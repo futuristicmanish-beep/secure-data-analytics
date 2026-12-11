@@ -9,6 +9,9 @@ import streamlit as st
 from components.auth_guard import require_login
 from components.sidebar import render_sidebar
 from components.ui_helpers import (
+    apply_plotly_theme,
+    apply_theme_styles,
+    render_dataframe,
     render_step_tracker,
     render_empty_dataset_state,
 )
@@ -51,28 +54,28 @@ dark_mode = st.session_state.get("dark_mode", True)
 
 if dark_mode:
     colors = {
-        "background": "#081426",
-        "sidebar": "#0D1B2E",
-        "card": "#11243B",
-        "surface": "#0D1F35",
-        "border": "#203750",
-        "text": "#F1F5F9",
-        "muted": "#9BAFC5",
+        "background": "#1E1E22",
+        "sidebar": "#26272B",
+        "card": "#2D2F34",
+        "surface": "#25262A",
+        "border": "#3F424A",
+        "text": "#F3F4F6",
+        "muted": "#9CA3AF",
         "primary": "#3B82F6",
-        "grid": "#263D56",
+        "grid": "#3F424A",
     }
 
 else:
     colors = {
-        "background": "#F4F7FB",
+        "background": "#FFFFFF",
         "sidebar": "#FFFFFF",
         "card": "#FFFFFF",
-        "surface": "#F8FAFC",
-        "border": "#E2E8F0",
-        "text": "#172B4D",
-        "muted": "#64748B",
+        "surface": "#F9FAFB",
+        "border": "#E5E7EB",
+        "text": "#111827",
+        "muted": "#6B7280",
         "primary": "#2563EB",
-        "grid": "#E2E8F0",
+        "grid": "#E5E7EB",
     }
 
 
@@ -86,7 +89,7 @@ st.markdown(
     }}
 
     .stApp {{
-        background: {colors["background"]};
+        background: {colors["background"]} !important;
         color: {colors["text"]};
     }}
 
@@ -280,6 +283,8 @@ st.markdown(
     unsafe_allow_html=True,
 )
 
+apply_theme_styles()
+
 
 selected_page = render_sidebar()
 
@@ -323,45 +328,12 @@ def load_dataframe(filename, file_bytes):
 def chart_theme(fig):
     """Apply the selected application theme to a Plotly chart."""
 
-    fig.update_layout(
-        template="plotly_dark" if dark_mode else "plotly_white",
-        paper_bgcolor="rgba(0,0,0,0)",
-        plot_bgcolor="rgba(0,0,0,0)",
-        font=dict(
-            color=colors["text"],
-            family="Inter",
-        ),
-        title=dict(
-            font=dict(
-                size=16,
-                color=colors["text"],
-            ),
-        ),
-        legend=dict(
-            font=dict(
-                color=colors["text"],
-            ),
-        ),
-        margin=dict(
-            l=10,
-            r=10,
-            t=45,
-            b=10,
-        ),
+    return apply_plotly_theme(
+        fig,
+        colors=colors,
+        dark_mode=dark_mode,
         height=420,
-        xaxis=dict(
-            gridcolor=colors["grid"],
-            title_font=dict(color=colors["text"]),
-            tickfont=dict(color=colors["muted"]),
-        ),
-        yaxis=dict(
-            gridcolor=colors["grid"],
-            title_font=dict(color=colors["text"]),
-            tickfont=dict(color=colors["muted"]),
-        ),
     )
-
-    return fig
 
 
 def metric_card(label, value, caption):
@@ -634,7 +606,7 @@ else:
     preview_rows = row_count
     st.caption(f"Showing all {row_count} available rows.")
 
-st.dataframe(
+render_dataframe(
     dataframe.head(preview_rows),
     width="stretch",
     hide_index=True,
@@ -682,7 +654,7 @@ try:
 
         missing_df = missing_df.reset_index()
 
-        st.dataframe(
+        render_dataframe(
             missing_df,
             width="stretch",
             hide_index=True,
@@ -706,7 +678,7 @@ try:
         isinstance(column_information, pd.DataFrame)
         and not column_information.empty
     ):
-        st.dataframe(
+        render_dataframe(
             column_information,
             width="stretch",
             hide_index=True,
@@ -741,7 +713,7 @@ with summary_tab1:
             isinstance(numeric_summary, pd.DataFrame)
             and not numeric_summary.empty
         ):
-            st.dataframe(
+            render_dataframe(
                 numeric_summary,
                 width="stretch",
             )
@@ -766,7 +738,7 @@ with summary_tab2:
             isinstance(categorical_summary, pd.DataFrame)
             and not categorical_summary.empty
         ):
-            st.dataframe(
+            render_dataframe(
                 categorical_summary,
                 width="stretch",
                 hide_index=True,
@@ -792,7 +764,7 @@ with summary_tab3:
             isinstance(correlation_matrix, pd.DataFrame)
             and not correlation_matrix.empty
         ):
-            st.dataframe(
+            render_dataframe(
                 correlation_matrix,
                 width="stretch",
             )
@@ -1193,6 +1165,7 @@ if chart_parameters:
             st.plotly_chart(
                 chart_theme(fig),
                 width="stretch",
+                theme=None,
             )
 
             chart_sig = f"{selected_dataset_id}:{chart_type}:{sorted(chart_parameters.items())}"

@@ -14,55 +14,110 @@ from services.auth_service import (
 st.markdown("""
 <style>
 .stApp {
-    background: #0B1F3A;
+    background: #1E1E22 !important;
+    color: #F3F4F6 !important;
+    color-scheme: dark !important;
 }
 
-h1, h2, h3, p, label, span {
-    color: #FFFFFF;
+[data-testid="stHeader"] {
+    background: transparent !important;
+}
+
+h1, h2, h3, p, label, span, [data-testid="stCaptionContainer"] p {
+    color: #F3F4F6 !important;
 }
 
 .stButton > button,
 .stFormSubmitButton > button {
-    background-color: #2563EB;
-    color: #FFFFFF;
-    border: 1px solid #3B82F6;
+    background-color: #3B82F6 !important;
+    color: #FFFFFF !important;
+    border: 1px solid #3B82F6 !important;
     border-radius: 8px;
     font-weight: 600;
 }
 
+.stButton > button p,
+.stFormSubmitButton > button p {
+    color: #FFFFFF !important;
+}
+
 .stButton > button:hover,
 .stFormSubmitButton > button:hover {
-    background-color: #1D4ED8;
-    color: #FFFFFF;
-    border-color: #60A5FA;
+    background-color: #2563EB !important;
+    color: #FFFFFF !important;
+    border-color: #60A5FA !important;
 }
 
 [data-baseweb="tab"] {
-    color: #FFFFFF;
+    color: #9CA3AF !important;
+}
+
+[data-baseweb="tab"][aria-selected="true"] {
+    color: #3B82F6 !important;
 }
 
 [data-baseweb="tab-highlight"] {
-    background-color: #3B82F6;
+    background-color: #3B82F6 !important;
 }
 
 [data-testid="stExpander"] {
-    border: 1px solid #2563EB;
+    background-color: #2D2F34 !important;
+    border: 1px solid #3F424A !important;
     border-radius: 8px;
 }
 
 [data-testid="stForm"] {
-    border: 1px solid #2563EB;
+    background-color: #2D2F34 !important;
+    border: 1px solid #3F424A !important;
     border-radius: 10px;
     padding: 20px;
 }
 
-input {
-    background-color: #FFFFFF !important;
-    color: #111827 !important;
+[data-baseweb="input"],
+[data-baseweb="base-input"],
+[data-testid="stTextInputRootElement"] {
+    background-color: #25262A !important;
+    border-color: #3F424A !important;
 }
 
-[data-testid="stTextInput"] label {
-    color: #FFFFFF;
+[data-testid="stTextInputField"],
+input {
+    background-color: transparent !important;
+    color: #F3F4F6 !important;
+    -webkit-text-fill-color: #F3F4F6 !important;
+    caret-color: #F3F4F6 !important;
+}
+
+input::placeholder {
+    color: #9CA3AF !important;
+    -webkit-text-fill-color: #9CA3AF !important;
+    opacity: 1 !important;
+}
+
+input:-webkit-autofill,
+input:-webkit-autofill:hover,
+input:-webkit-autofill:focus {
+    -webkit-box-shadow: 0 0 0 1000px #25262A inset !important;
+    -webkit-text-fill-color: #F3F4F6 !important;
+    caret-color: #F3F4F6 !important;
+}
+
+[data-testid="stTextInputRootElement"] button {
+    background-color: transparent !important;
+    color: #9CA3AF !important;
+    border: none !important;
+}
+
+[data-testid="stTextInputRootElement"] svg {
+    color: #9CA3AF !important;
+    fill: currentColor !important;
+}
+
+[data-testid="stTextInput"] label,
+[data-testid="stWidgetLabel"] p,
+[data-testid="stExpander"] summary,
+[data-testid="stExpander"] summary p {
+    color: #F3F4F6 !important;
 }
 </style>
 """, unsafe_allow_html=True)

@@ -21,17 +21,19 @@ from services.file_service import (
     update_dataset_row_count,
 )
 
-from services.analysis_service import (
-    get_dataset_overview,
-    get_missing_values,
-    get_numeric_summary,
-    get_categorical_summary,
-)
-
 from services.report_service import (
-    generate_pdf_report,
-    generate_excel_report,
+    build_session_report_context,
+    generate_complete_session_excel_report,
+    generate_complete_session_pdf_report,
     record_report_export,
+)
+from services.session_activity_service import (
+    SESSION_LOGIN_STARTED_KEY,
+    compute_session_summary,
+    get_dataset_version_dataframe,
+    get_session_activities,
+    is_dataset_version_available,
+    record_session_activity,
 )
 
 
@@ -451,50 +453,63 @@ st.success(
     f"Dataset loaded successfully: {filename}"
 )
 
+original_df = dataframe
+dataset_meta = dataset_lookup.get(selected_dataset_id, {})
+file_format = (
+    str(dataset_meta.get("file_extension", "")).upper()
+    or Path(filename).suffix.lstrip(".").upper()
+    or "CSV"
+)
+file_size_bytes = int(dataset_meta.get("file_size", 0) or 0)
 
-available_versions = {"Original Uploaded": dataframe}
+version_options = [
+    "Original Uploaded",
+    "Cleaned (Session)",
+    "Processed (Session)",
+]
 
-cleaned_session_df = st.session_state.get(
-    f"cleaning_df_{selected_dataset_id}"
+if is_dataset_version_available(selected_dataset_id, "Processed (Session)"):
+    default_version_idx = 2
+elif is_dataset_version_available(selected_dataset_id, "Cleaned (Session)"):
+    default_version_idx = 1
+else:
+    default_version_idx = 0
+
+selected_version = st.radio(
+    "Dataset version for report generation",
+    options=version_options,
+    index=default_version_idx,
+    horizontal=True,
+    key=f"report_version_{selected_dataset_id}",
 )
 
-if (
-    isinstance(cleaned_session_df, pd.DataFrame)
-    and not cleaned_session_df.empty
-    and len(cleaned_session_df.columns) > 0
-):
-    available_versions["Cleaned (Session)"] = cleaned_session_df
+if st.session_state.get("reports_previous_version") != selected_version:
+    st.session_state.pop("generated_pdf_report", None)
+    st.session_state.pop("generated_excel_report", None)
+    st.session_state["reports_previous_version"] = selected_version
 
-processed_session_df = st.session_state.get(
-    f"processing_dataframe_{selected_dataset_id}"
+selected_df = get_dataset_version_dataframe(
+    selected_dataset_id,
+    original_df,
+    selected_version,
 )
 
-if isinstance(processed_session_df, pd.DataFrame):
-    if not processed_session_df.empty and len(processed_session_df.columns) > 0:
-        available_versions["Processed (Session)"] = processed_session_df
-    elif processed_session_df.empty:
-        st.info(
-            "Your filtered Data Processing view currently has 0 rows, "
-            "so Reports is using the non-empty dataset version."
-        )
+version_available = selected_df is not None
 
-if len(available_versions) > 1:
-    version_names = list(available_versions.keys())
-    selected_version = st.radio(
-        "Dataset version for report generation",
-        options=version_names,
-        index=len(version_names) - 1,
-        horizontal=True,
-        key=f"report_version_{selected_dataset_id}",
+if not version_available:
+    st.warning(
+        f"The selected dataset version '{selected_version}' is not available in the "
+        f"current login session for '{filename}'. Perform operations on that page first "
+        f"or select 'Original Uploaded'."
     )
-    if st.session_state.get("reports_previous_version") != selected_version:
-        st.session_state.pop("generated_pdf_report", None)
-        st.session_state.pop("generated_excel_report", None)
-        st.session_state["reports_previous_version"] = selected_version
-    dataframe = available_versions[selected_version]
+elif selected_df.empty:
+    st.warning(
+        f"The selected dataset version '{selected_version}' currently has 0 matching rows. "
+        f"Your session report will reflect 0 records for this version."
+    )
 
 
-if st.button(
+if version_available and st.button(
     "Correct Saved Row Count",
     key="correct_saved_row_count",
 ):
@@ -504,13 +519,13 @@ if st.button(
         updated = update_dataset_row_count(
             selected_dataset_id,
             user_id,
-            len(dataframe),
+            len(original_df),
         )
 
         if updated:
 
             st.success(
-                f"Saved row count corrected to {len(dataframe)}."
+                f"Saved row count corrected to {len(original_df)}."
             )
 
             st.rerun()
@@ -534,61 +549,122 @@ if st.button(
 
 st.subheader("2. Dataset Information")
 
-col1, col2, col3, col4 = st.columns(4)
+if version_available:
+    col1, col2, col3, col4 = st.columns(4)
 
-with col1:
+    with col1:
+        st.metric(
+            "Total Rows",
+            f"{len(selected_df):,}",
+        )
 
-    st.metric(
-        "Total Rows",
-        f"{len(dataframe):,}",
-    )
+    with col2:
+        st.metric(
+            "Total Columns",
+            f"{len(selected_df.columns):,}",
+        )
 
-with col2:
+    with col3:
+        st.metric(
+            "Missing Cells",
+            f"{int(selected_df.isna().sum().sum()):,}",
+        )
 
-    st.metric(
-        "Total Columns",
-        f"{len(dataframe.columns):,}",
-    )
+    with col4:
+        st.metric(
+            "Duplicate Rows",
+            f"{int(selected_df.duplicated().sum()):,}",
+        )
 
-with col3:
+    with st.expander(
+        "Preview Dataset",
+        expanded=False,
+    ):
 
-    st.metric(
-        "Missing Cells",
-        f"{int(dataframe.isna().sum().sum()):,}",
-    )
+        render_dataframe(
+            selected_df.head(10),
+            width="stretch",
+            hide_index=True,
+        )
 
-with col4:
-
-    st.metric(
-        "Duplicate Rows",
-        f"{int(dataframe.duplicated().sum()):,}",
-    )
-
-
-with st.expander(
-    "Preview Dataset",
-    expanded=False,
-):
-
-    render_dataframe(
-        dataframe.head(10),
-        width="stretch",
-        hide_index=True,
-    )
-
-    st.caption(
-        f"Showing the first {min(10, len(dataframe))} rows."
+        st.caption(
+            f"Showing the first {min(10, len(selected_df))} rows ({selected_version})."
+        )
+else:
+    st.info(
+        f"Dataset information cannot be displayed because '{selected_version}' does not exist yet."
     )
 
 
 st.divider()
 
+session_activities = get_session_activities()
+session_summary = compute_session_summary(session_activities)
 
-st.subheader("3. Generate Reports")
+st.subheader("3. Current Login Session Activity Summary")
+
+s_col1, s_col2, s_col3, s_col4, s_col5, s_col6, s_col7 = st.columns(7)
+
+with s_col1:
+    st.metric("Cleaning Ops", f"{session_summary['total_cleaning']:,}")
+with s_col2:
+    st.metric("Preprocessing Ops", f"{session_summary['total_preprocessing']:,}")
+with s_col3:
+    st.metric("Processing Ops", f"{session_summary['total_processing']:,}")
+with s_col4:
+    st.metric("Visualizations", f"{session_summary['total_visualizations']:,}")
+with s_col5:
+    st.metric("Successful Ops", f"{session_summary['total_successful']:,}")
+with s_col6:
+    st.metric("Failed Ops", f"{session_summary['total_failed']:,}")
+with s_col7:
+    st.metric("Dataset Mods", f"{session_summary['total_modifications']:,}")
+
+selected_dataset_ops = sum(
+    1 for act in session_activities
+    if act.get("dataset_id") == selected_dataset_id and act.get("dataset_version") == selected_version
+)
+other_ops = len(session_activities) - selected_dataset_ops
+if session_activities:
+    st.caption(
+        f"Session operations matching '{selected_version}' on this dataset: {selected_dataset_ops} | "
+        f"Other session operations across modules/versions: {other_ops}"
+    )
+
+with st.expander("Current Session Activity Preview", expanded=True):
+    if session_activities:
+        preview_rows = []
+        for act in session_activities:
+            exec_dt = act.get("executed_at")
+            dt_text = (
+                exec_dt.strftime("%Y-%m-%d %H:%M:%S UTC")
+                if hasattr(exec_dt, "strftime")
+                else str(exec_dt or "")
+            )
+            preview_rows.append({
+                "Module": act.get("module", ""),
+                "Operation Title": act.get("operation_title", ""),
+                "Dataset Version": act.get("dataset_version", ""),
+                "Status": act.get("status", ""),
+                "Date & Time": dt_text,
+            })
+        render_dataframe(
+            pd.DataFrame(preview_rows),
+            width="stretch",
+            hide_index=True,
+        )
+    else:
+        st.info("No operations have been performed during the current login session.")
+
+
+st.divider()
+
+
+st.subheader("4. Generate Complete Session Reports")
 
 st.write(
-    "Choose a report format below. "
-    "Your reports will include dataset information and analysis."
+    "Generate a complete session PDF or structured 8-sheet Excel workbook "
+    "reflecting your selected dataset version and current login session activity."
 )
 
 pdf_column, excel_column = st.columns(2)
@@ -601,25 +677,25 @@ with pdf_column:
         unsafe_allow_html=True,
     )
 
-    st.markdown("### 📄 PDF Analysis Report")
+    st.markdown("### 📄 Complete Session Report (PDF)")
 
-    st.write("Generate a formatted PDF containing:")
+    st.write("Includes cover page, dynamic dataset analytics & full session logs:")
 
     st.markdown(
         """
-        - Dataset overview
-        - Missing values analysis
-        - Numerical summary
-        - Categorical summary
-        - Dataset preview
+        - Executive summary & selected version stats
+        - Cleaning, preprocessing & processing history
+        - Visualization history & actual chart images
+        - Overall activity timeline & final summary
         """
     )
 
     generate_pdf_clicked = st.button(
-        "Generate PDF Report",
+        "Generate Complete Session Report (PDF)",
         width="stretch",
         type="primary",
         key="generate_pdf_button",
+        disabled=not version_available,
     )
 
     st.markdown(
@@ -627,53 +703,87 @@ with pdf_column:
         unsafe_allow_html=True,
     )
 
-    if generate_pdf_clicked:
+    if generate_pdf_clicked and version_available:
 
         try:
 
-            with st.spinner("Generating PDF report..."):
+            with st.spinner("Generating Complete Session Report (PDF)..."):
 
-                overview = get_dataset_overview(dataframe)
-
-                missing_values = get_missing_values(dataframe)
-
-                numeric_summary = get_numeric_summary(dataframe)
-
-                categorical_summary = get_categorical_summary(
-                    dataframe
-                )
-
-                pdf_bytes = generate_pdf_report(
-                    dataframe=dataframe,
+                latest_activities = get_session_activities()
+                context = build_session_report_context(
+                    original_df=original_df,
+                    selected_df=selected_df,
                     filename=filename,
-                    overview=overview,
-                    missing_values=missing_values,
-                    numeric_summary=numeric_summary,
-                    categorical_summary=categorical_summary,
+                    file_format=file_format,
+                    file_size_bytes=file_size_bytes,
+                    selected_version=selected_version,
+                    user_display_name=(
+                        st.session_state.get("username")
+                        or st.session_state.get("user_email")
+                        or user_id
+                    ),
+                    login_started_at=st.session_state.get(SESSION_LOGIN_STARTED_KEY),
+                    session_activities=latest_activities,
+                    dataset_id=selected_dataset_id,
+                    dataset_metadata=dataset_meta,
                 )
+                pdf_bytes = generate_complete_session_pdf_report(context)
 
                 if not pdf_bytes:
                     raise ValueError(
                         "The PDF report service returned empty data."
                     )
 
+                pdf_filename = f"{Path(filename).stem}_complete_session_report.pdf"
                 st.session_state["generated_pdf_report"] = {
                     "dataset_id": selected_dataset_id,
+                    "version": selected_version,
                     "data": pdf_bytes,
-                    "filename": (
-                        f"{Path(filename).stem}_analysis_report.pdf"
-                    ),
+                    "filename": pdf_filename,
                 }
 
-            st.toast("PDF report generated successfully.")
+                record_session_activity(
+                    module="Reports & Download",
+                    operation_title="Complete Session PDF Generated",
+                    operation_description=(
+                        f"Generated Complete Session Report (PDF) for '{filename}' "
+                        f"using '{selected_version}'."
+                    ),
+                    dataset_version=selected_version,
+                    dataset_id=selected_dataset_id,
+                    dataset_name=filename,
+                    method="PDF",
+                    parameters={
+                        "generated_report_type": "Complete Session Activity Report (PDF)",
+                        "exported_filename": pdf_filename,
+                        "selected_dataset_version": selected_version,
+                    },
+                    affected_rows=len(selected_df),
+                    affected_columns=len(selected_df.columns),
+                    status="Successful",
+                    is_modification=False,
+                )
+
+            st.toast("Complete Session PDF report generated.")
             st.success(
-                "PDF report generated successfully."
+                "Complete Session Report (PDF) generated successfully."
             )
 
-        except Exception:
+        except Exception as error:
 
             logger.exception(
                 "PDF report generation failed."
+            )
+            record_session_activity(
+                module="Reports & Download",
+                operation_title="Complete Session PDF Generation Failed",
+                operation_description=f"Failed generating PDF report for '{filename}'.",
+                dataset_version=selected_version,
+                dataset_id=selected_dataset_id,
+                dataset_name=filename,
+                method="PDF",
+                status="Failed",
+                error_details=type(error).__name__,
             )
 
             st.error(
@@ -689,24 +799,25 @@ with excel_column:
         unsafe_allow_html=True,
     )
 
-    st.markdown("### 📊 Excel Analysis Report")
+    st.markdown("### 📊 Complete Session Report (Excel)")
 
-    st.write("Generate an Excel workbook containing:")
+    st.write("Generates an 8-worksheet Excel workbook containing:")
 
     st.markdown(
         """
-        - Complete dataset
-        - Dataset overview
-        - Missing values analysis
-        - Numerical summary
+        - Executive Summary & Dataset Information
+        - Cleaning, Preprocessing & Processing History
+        - Visualization History (with chart images)
+        - Activity Timeline & Final Dataset Summary
         """
     )
 
     generate_excel_clicked = st.button(
-        "Generate Excel Report",
+        "Generate Complete Session Report (Excel)",
         width="stretch",
         type="primary",
         key="generate_excel_button",
+        disabled=not version_available,
     )
 
     st.markdown(
@@ -714,39 +825,87 @@ with excel_column:
         unsafe_allow_html=True,
     )
 
-    if generate_excel_clicked:
+    if generate_excel_clicked and version_available:
 
         try:
 
-            with st.spinner("Generating Excel report..."):
+            with st.spinner("Generating Complete Session Report (Excel)..."):
 
-                excel_bytes = generate_excel_report(
-                    dataframe=dataframe,
+                latest_activities = get_session_activities()
+                context = build_session_report_context(
+                    original_df=original_df,
+                    selected_df=selected_df,
                     filename=filename,
+                    file_format=file_format,
+                    file_size_bytes=file_size_bytes,
+                    selected_version=selected_version,
+                    user_display_name=(
+                        st.session_state.get("username")
+                        or st.session_state.get("user_email")
+                        or user_id
+                    ),
+                    login_started_at=st.session_state.get(SESSION_LOGIN_STARTED_KEY),
+                    session_activities=latest_activities,
+                    dataset_id=selected_dataset_id,
+                    dataset_metadata=dataset_meta,
                 )
+                excel_bytes = generate_complete_session_excel_report(context)
 
                 if not excel_bytes:
                     raise ValueError(
                         "The Excel report service returned empty data."
                     )
 
+                excel_filename = f"{Path(filename).stem}_complete_session_report.xlsx"
                 st.session_state["generated_excel_report"] = {
                     "dataset_id": selected_dataset_id,
+                    "version": selected_version,
                     "data": excel_bytes,
-                    "filename": (
-                        f"{Path(filename).stem}_analysis_report.xlsx"
-                    ),
+                    "filename": excel_filename,
                 }
 
-            st.toast("Excel report generated successfully.")
+                record_session_activity(
+                    module="Reports & Download",
+                    operation_title="Complete Session Excel Generated",
+                    operation_description=(
+                        f"Generated Complete Session Report (Excel) for '{filename}' "
+                        f"using '{selected_version}'."
+                    ),
+                    dataset_version=selected_version,
+                    dataset_id=selected_dataset_id,
+                    dataset_name=filename,
+                    method="XLSX",
+                    parameters={
+                        "generated_report_type": "Complete Session Activity Report (Excel)",
+                        "exported_filename": excel_filename,
+                        "selected_dataset_version": selected_version,
+                    },
+                    affected_rows=len(selected_df),
+                    affected_columns=len(selected_df.columns),
+                    status="Successful",
+                    is_modification=False,
+                )
+
+            st.toast("Complete Session Excel report generated.")
             st.success(
-                "Excel report generated successfully."
+                "Complete Session Report (Excel) generated successfully."
             )
 
-        except Exception:
+        except Exception as error:
 
             logger.exception(
                 "Excel report generation failed."
+            )
+            record_session_activity(
+                module="Reports & Download",
+                operation_title="Complete Session Excel Generation Failed",
+                operation_description=f"Failed generating Excel report for '{filename}'.",
+                dataset_version=selected_version,
+                dataset_id=selected_dataset_id,
+                dataset_name=filename,
+                method="XLSX",
+                status="Failed",
+                error_details=type(error).__name__,
             )
 
             st.error(
@@ -757,7 +916,7 @@ with excel_column:
 
 st.divider()
 
-st.subheader("4. Download Your Reports")
+st.subheader("5. Download Your Reports")
 
 
 pdf_report = st.session_state.get(
@@ -767,10 +926,11 @@ pdf_report = st.session_state.get(
 if (
     pdf_report
     and pdf_report.get("dataset_id") == selected_dataset_id
+    and pdf_report.get("version") == selected_version
 ):
 
     st.download_button(
-        label="⬇️ Download PDF Report",
+        label="⬇️ Download Complete Session Report (PDF)",
         data=pdf_report["data"],
         file_name=pdf_report["filename"],
         mime="application/pdf",
@@ -784,6 +944,9 @@ if (
             "pdf",
             st.session_state.get("user_email", ""),
             True,
+            selected_version,
+            filename,
+            "Complete Session Report Downloaded (PDF)",
         ),
     )
 
@@ -795,10 +958,11 @@ excel_report = st.session_state.get(
 if (
     excel_report
     and excel_report.get("dataset_id") == selected_dataset_id
+    and excel_report.get("version") == selected_version
 ):
 
     st.download_button(
-        label="⬇️ Download Excel Report",
+        label="⬇️ Download Complete Session Report (Excel)",
         data=excel_report["data"],
         file_name=excel_report["filename"],
         mime=(
@@ -815,6 +979,9 @@ if (
             "xlsx",
             st.session_state.get("user_email", ""),
             True,
+            selected_version,
+            filename,
+            "Complete Session Report Downloaded (Excel)",
         ),
     )
 
@@ -822,18 +989,20 @@ if (
 has_pdf_report = (
     pdf_report
     and pdf_report.get("dataset_id") == selected_dataset_id
+    and pdf_report.get("version") == selected_version
 )
 
 has_excel_report = (
     excel_report
     and excel_report.get("dataset_id") == selected_dataset_id
+    and excel_report.get("version") == selected_version
 )
 
 if not has_pdf_report and not has_excel_report:
 
     st.info(
-        "Generate a PDF or Excel report above. "
-        "Your download option will appear here."
+        "Generate a Complete Session PDF or Excel report above. "
+        "Your download button will appear here."
     )
 
 

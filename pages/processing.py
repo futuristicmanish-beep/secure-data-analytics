@@ -14,6 +14,11 @@ from services.report_service import (
     record_report_export,
     sanitize_dataframe_for_export,
 )
+from services.session_activity_service import (
+    is_dataset_version_available,
+    mark_dataset_version_modified,
+    record_session_activity,
+)
 
 from components.auth_guard import require_login
 from components.sidebar import render_sidebar
@@ -342,7 +347,8 @@ dataframe.columns = [str(column) for column in dataframe.columns]
 cleaned_session_df = st.session_state.get(f"cleaning_df_{dataset_id}")
 
 if (
-    isinstance(cleaned_session_df, pd.DataFrame)
+    is_dataset_version_available(dataset_id, "Cleaned (Session)")
+    and isinstance(cleaned_session_df, pd.DataFrame)
     and not cleaned_session_df.empty
     and len(cleaned_session_df.columns) > 0
 ):
@@ -410,6 +416,16 @@ if st.button(
 
     if not search_text.strip():
 
+        record_session_activity(
+            module="Preprocessing",
+            operation_title="Search Records",
+            operation_description="Search cancelled: empty search value.",
+            dataset_version="Processed (Session)",
+            dataset_id=dataset_id,
+            dataset_name=filename,
+            method="substring_search",
+            status="Cancelled",
+        )
         st.warning("Enter a search term before applying search.")
 
     else:
@@ -421,6 +437,7 @@ if st.button(
                 current_df = st.session_state[
                     processing_state_key
                 ].copy()
+                before_rows = len(current_df)
 
                 search_mask = current_df.astype("string").apply(
                     lambda column: column.str.contains(
@@ -436,14 +453,52 @@ if st.button(
                 ].copy()
 
             st.session_state[processing_state_key] = current_df
+            mark_dataset_version_modified(dataset_id, "Processed (Session)", True)
+
+            record_session_activity(
+                module="Preprocessing",
+                operation_title="Search Records",
+                operation_description=(
+                    f"Searched for '{search_text.strip()}' across all columns "
+                    f"({len(current_df):,} matching row(s) of {before_rows:,})."
+                ),
+                dataset_version="Processed (Session)",
+                dataset_id=dataset_id,
+                dataset_name=filename,
+                selected_columns=[str(c) for c in current_df.columns],
+                method="substring_search",
+                parameters={
+                    "search_value": search_text.strip(),
+                    "search_scope": "All columns",
+                    "matching_records": len(current_df),
+                },
+                affected_rows=len(current_df),
+                affected_columns=len(current_df.columns),
+                before_info={"rows": before_rows},
+                after_info={"rows": len(current_df)},
+                status="Successful",
+                is_modification=False,
+            )
 
             st.session_state[f"processing_flash_{dataset_id}"] = (
                 f"Search applied ({len(current_df):,} matching row(s))."
             )
             st.rerun()
 
-        except Exception:
+        except Exception as error:
             logger.exception("Search operation failed.")
+            record_session_activity(
+                module="Preprocessing",
+                operation_title="Search Records",
+                operation_description=f"Search failed for '{search_text.strip()}'.",
+                dataset_version="Processed (Session)",
+                dataset_id=dataset_id,
+                dataset_name=filename,
+                method="substring_search",
+                parameters={"search_value": search_text.strip(), "search_scope": "All columns"},
+                status="Failed",
+                error_details=type(error).__name__,
+            )
 
             st.error("Unable to search the dataset.")
 
@@ -510,6 +565,7 @@ else:
                     current_df = st.session_state[
                         processing_state_key
                     ].copy()
+                    before_rows = len(current_df)
 
                     series = pd.to_numeric(
                         current_df[filter_column],
@@ -539,14 +595,56 @@ else:
                     ].copy()
 
                 st.session_state[processing_state_key] = current_df
+                mark_dataset_version_modified(dataset_id, "Processed (Session)", True)
+
+                filtered_out = max(before_rows - len(current_df), 0)
+                record_session_activity(
+                    module="Preprocessing",
+                    operation_title="Filter Rows (Numeric)",
+                    operation_description=(
+                        f"Filtered '{filter_column}' ({filter_operator} {filter_value}): "
+                        f"{len(current_df):,} matching row(s), {filtered_out:,} excluded."
+                    ),
+                    dataset_version="Processed (Session)",
+                    dataset_id=dataset_id,
+                    dataset_name=filename,
+                    selected_columns=[str(filter_column)],
+                    method=filter_operator,
+                    parameters={
+                        "column": str(filter_column),
+                        "condition": filter_operator,
+                        "filter_value": filter_value,
+                        "matching_records": len(current_df),
+                        "filtered_records": filtered_out,
+                    },
+                    affected_rows=len(current_df),
+                    affected_columns=1,
+                    before_info={"rows": before_rows},
+                    after_info={"rows": len(current_df)},
+                    status="Successful",
+                    is_modification=False,
+                )
 
                 st.session_state[f"processing_flash_{dataset_id}"] = (
                     f"Numeric filter applied ({len(current_df):,} matching row(s))."
                 )
                 st.rerun()
 
-            except Exception:
+            except Exception as error:
                 logger.exception("Numeric filtering failed.")
+                record_session_activity(
+                    module="Preprocessing",
+                    operation_title="Filter Rows (Numeric)",
+                    operation_description=f"Numeric filter failed on '{filter_column}'.",
+                    dataset_version="Processed (Session)",
+                    dataset_id=dataset_id,
+                    dataset_name=filename,
+                    selected_columns=[str(filter_column)],
+                    method=filter_operator,
+                    parameters={"column": str(filter_column), "condition": filter_operator, "filter_value": filter_value},
+                    status="Failed",
+                    error_details=type(error).__name__,
+                )
 
                 st.error("Unable to apply the numeric filter.")
 
@@ -571,6 +669,17 @@ else:
 
             if not filter_value.strip():
 
+                record_session_activity(
+                    module="Preprocessing",
+                    operation_title="Filter Rows (Text)",
+                    operation_description=f"Text filter cancelled on '{filter_column}': empty filter value.",
+                    dataset_version="Processed (Session)",
+                    dataset_id=dataset_id,
+                    dataset_name=filename,
+                    selected_columns=[str(filter_column)],
+                    method=filter_operator,
+                    status="Cancelled",
+                )
                 st.warning("Please enter a value to filter.")
 
             else:
@@ -582,6 +691,7 @@ else:
                         current_df = st.session_state[
                             processing_state_key
                         ].copy()
+                        before_rows = len(current_df)
 
                         series = current_df[
                             filter_column
@@ -619,14 +729,56 @@ else:
                         ].copy()
 
                     st.session_state[processing_state_key] = current_df
+                    mark_dataset_version_modified(dataset_id, "Processed (Session)", True)
+
+                    filtered_out = max(before_rows - len(current_df), 0)
+                    record_session_activity(
+                        module="Preprocessing",
+                        operation_title="Filter Rows (Text)",
+                        operation_description=(
+                            f"Filtered '{filter_column}' ({filter_operator} '{filter_value.strip()}'): "
+                            f"{len(current_df):,} matching row(s), {filtered_out:,} excluded."
+                        ),
+                        dataset_version="Processed (Session)",
+                        dataset_id=dataset_id,
+                        dataset_name=filename,
+                        selected_columns=[str(filter_column)],
+                        method=filter_operator,
+                        parameters={
+                            "column": str(filter_column),
+                            "condition": filter_operator,
+                            "filter_value": filter_value.strip(),
+                            "matching_records": len(current_df),
+                            "filtered_records": filtered_out,
+                        },
+                        affected_rows=len(current_df),
+                        affected_columns=1,
+                        before_info={"rows": before_rows},
+                        after_info={"rows": len(current_df)},
+                        status="Successful",
+                        is_modification=False,
+                    )
 
                     st.session_state[f"processing_flash_{dataset_id}"] = (
                         f"Text filter applied ({len(current_df):,} matching row(s))."
                     )
                     st.rerun()
 
-                except Exception:
+                except Exception as error:
                     logger.exception("Text filtering failed.")
+                    record_session_activity(
+                        module="Preprocessing",
+                        operation_title="Filter Rows (Text)",
+                        operation_description=f"Text filter failed on '{filter_column}'.",
+                        dataset_version="Processed (Session)",
+                        dataset_id=dataset_id,
+                        dataset_name=filename,
+                        selected_columns=[str(filter_column)],
+                        method=filter_operator,
+                        parameters={"column": str(filter_column), "condition": filter_operator, "filter_value": filter_value.strip()},
+                        status="Failed",
+                        error_details=type(error).__name__,
+                    )
 
                     st.error("Unable to apply the text filter.")
 
@@ -685,14 +837,52 @@ if not processed_df.empty:
                     ).copy()
 
             st.session_state[processing_state_key] = current_df
+            mark_dataset_version_modified(dataset_id, "Processed (Session)", True)
+
+            record_session_activity(
+                module="Preprocessing",
+                operation_title="Sort Data",
+                operation_description=(
+                    f"Sorted {len(current_df):,} record(s) by '{sort_column}' ({sort_order})."
+                ),
+                dataset_version="Processed (Session)",
+                dataset_id=dataset_id,
+                dataset_name=filename,
+                selected_columns=[str(sort_column)],
+                method=sort_order,
+                parameters={
+                    "column": str(sort_column),
+                    "sorting_order": sort_order,
+                    "ascending": ascending,
+                    "records_sorted": len(current_df),
+                },
+                affected_rows=len(current_df),
+                affected_columns=1,
+                before_info={"rows": len(current_df)},
+                after_info={"rows": len(current_df)},
+                status="Successful",
+                is_modification=False,
+            )
 
             st.session_state[f"processing_flash_{dataset_id}"] = (
                 "Sorting applied successfully."
             )
             st.rerun()
 
-        except Exception:
+        except Exception as error:
             logger.exception("Sorting operation failed.")
+            record_session_activity(
+                module="Preprocessing",
+                operation_title="Sort Data",
+                operation_description=f"Sorting failed on '{sort_column}'.",
+                dataset_version="Processed (Session)",
+                dataset_id=dataset_id,
+                dataset_name=filename,
+                selected_columns=[str(sort_column)],
+                method=sort_order,
+                status="Failed",
+                error_details=type(error).__name__,
+            )
 
             st.error("Unable to sort the selected column.")
 
@@ -726,10 +916,37 @@ else:
     if len(valid_saved) != len(st.session_state[columns_key]):
         st.session_state[columns_key] = valid_saved
 
+def _record_column_selection_change(ds_id, ds_name, total_rows, total_cols, col_state_key):
+    chosen = list(st.session_state.get(col_state_key, []))
+    mark_dataset_version_modified(ds_id, "Processed (Session)", True)
+    record_session_activity(
+        module="Processing",
+        operation_title="Select Columns",
+        operation_description=f"Updated processed column projection to {len(chosen)} of {total_cols} column(s).",
+        dataset_version="Processed (Session)",
+        dataset_id=ds_id,
+        dataset_name=ds_name,
+        selected_columns=[str(c) for c in chosen],
+        method="column_selection",
+        parameters={
+            "selected_columns": [str(c) for c in chosen],
+            "total_available_columns": total_cols,
+        },
+        affected_rows=total_rows,
+        affected_columns=len(chosen),
+        before_info={"columns": total_cols, "rows": total_rows},
+        after_info={"columns": len(chosen), "rows": total_rows},
+        status="Successful",
+        is_modification=False,
+    )
+
+
 selected_columns = st.multiselect(
     "Choose columns to display and export",
     options=list(processed_df.columns),
     key=columns_key,
+    on_change=_record_column_selection_change,
+    args=(dataset_id, filename, len(processed_df), len(processed_df.columns), columns_key),
 )
 
 
@@ -797,6 +1014,12 @@ elif selected_columns:
             filename.rsplit(".", 1)[0] + "_processed.csv"
         )
 
+        active_proc_version = (
+            "Processed (Session)"
+            if is_dataset_version_available(dataset_id, "Processed (Session)")
+            else ("Cleaned (Session)" if using_cleaned_base else "Original Uploaded")
+        )
+
         st.download_button(
             label="Download Processed CSV",
             data=download_bytes,
@@ -812,6 +1035,9 @@ elif selected_columns:
                 "csv",
                 st.session_state.get("user_email", ""),
                 False,
+                active_proc_version,
+                filename,
+                "Processed CSV Downloaded",
             ),
         )
 
@@ -836,6 +1062,20 @@ if st.button(
 ):
 
     st.session_state[processing_state_key] = base_df.copy()
+    mark_dataset_version_modified(dataset_id, "Processed (Session)", False)
+
+    record_session_activity(
+        module="Processing",
+        operation_title="Reset Processing Changes",
+        operation_description=f"Reset processing changes on '{filename}' back to base dataset.",
+        dataset_version="Cleaned (Session)" if using_cleaned_base else "Original Uploaded",
+        dataset_id=dataset_id,
+        dataset_name=filename,
+        method="reset_processing",
+        after_info={"rows": len(base_df), "columns": len(base_df.columns)},
+        status="Successful",
+        is_modification=False,
+    )
 
     st.session_state.pop(
         f"processing_selected_columns_{dataset_id}",

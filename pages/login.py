@@ -1,5 +1,3 @@
-from datetime import datetime, timezone
-
 import streamlit as st
 
 from components.auth_guard import is_session_expired
@@ -8,6 +6,10 @@ from services.auth_service import (
     register_user,
     request_password_reset,
     change_temporary_password,
+)
+from services.session_activity_service import (
+    clear_session_workspace,
+    initialize_login_session,
 )
 
 
@@ -194,12 +196,7 @@ if must_change_password:
 
         if password_changed:
 
-            st.session_state["is_logged_in"] = False
-            st.session_state["must_change_password"] = False
-
-            st.session_state.pop("user_id", None)
-            st.session_state.pop("user_email", None)
-            st.session_state.pop("username", None)
+            clear_session_workspace()
 
             st.success(message)
 
@@ -249,28 +246,15 @@ else:
 
             if login_ok:
 
-
-                st.session_state["is_logged_in"] = True
-
-                st.session_state["last_active"] = datetime.now(timezone.utc)
-
-                st.session_state["last_login_at"] = (
-                    user.get("previous_last_login_at")
-                    or user.get("current_login_at")
-                    or datetime.now(timezone.utc)
-                )
-
-                st.session_state["user_id"] = str(
-                    user["_id"]
-                )
-
-                st.session_state["user_email"] = user["email"]
-
-                st.session_state["username"] = user["username"]
-
-                st.session_state["must_change_password"] = user.get(
-                    "must_change_password",
-                    False,
+                initialize_login_session(
+                    user_id=str(user["_id"]),
+                    username=user.get("username", ""),
+                    user_email=user.get("email", ""),
+                    must_change_password=user.get("must_change_password", False),
+                    last_login_at=(
+                        user.get("previous_last_login_at")
+                        or user.get("current_login_at")
+                    ),
                 )
 
                 if st.session_state["must_change_password"]:

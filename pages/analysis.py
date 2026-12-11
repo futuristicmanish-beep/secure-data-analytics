@@ -31,7 +31,6 @@ from services.analysis_service import (
 )
 
 from services.chart_service import (
-    get_chart_columns,
     get_recommended_chart_defaults,
     create_chart,
     get_chart_explanation,
@@ -40,6 +39,13 @@ from services.chart_service import (
 from services.report_service import (
     record_report_export,
     sanitize_dataframe_for_export,
+)
+from services.session_activity_service import (
+    SESSION_ACTIVITY_DEDUP_KEY,
+    SESSION_ACTIVITY_OWNER_KEY,
+    is_dataset_version_available,
+    record_session_activity,
+    render_plotly_figure_png,
 )
 
 
@@ -497,13 +503,15 @@ if len(dataframe.columns) == 0:
 
 
 available_versions = {"Original Uploaded": dataframe}
+selected_version = "Original Uploaded"
 
 cleaned_session_df = st.session_state.get(
     f"cleaning_df_{selected_dataset_id}"
 )
 
 if (
-    isinstance(cleaned_session_df, pd.DataFrame)
+    is_dataset_version_available(selected_dataset_id, "Cleaned (Session)")
+    and isinstance(cleaned_session_df, pd.DataFrame)
     and not cleaned_session_df.empty
     and len(cleaned_session_df.columns) > 0
 ):
@@ -513,9 +521,20 @@ processed_session_df = st.session_state.get(
     f"processing_dataframe_{selected_dataset_id}"
 )
 
-if isinstance(processed_session_df, pd.DataFrame):
+if (
+    is_dataset_version_available(selected_dataset_id, "Processed (Session)")
+    and isinstance(processed_session_df, pd.DataFrame)
+):
     if not processed_session_df.empty and len(processed_session_df.columns) > 0:
-        available_versions["Processed (Session)"] = processed_session_df
+        proc_view = processed_session_df.copy()
+        proc_cols = st.session_state.get(
+            f"processing_selected_columns_{selected_dataset_id}"
+        )
+        if isinstance(proc_cols, list):
+            valid_proc_cols = [c for c in proc_cols if c in proc_view.columns]
+            if valid_proc_cols:
+                proc_view = proc_view[valid_proc_cols].copy()
+        available_versions["Processed (Session)"] = proc_view
     elif processed_session_df.empty:
         st.info(
             "Your filtered Data Processing view currently has 0 rows, "
@@ -1162,16 +1181,99 @@ if chart_parameters:
 
         if fig is not None:
 
+            themed_fig = chart_theme(fig)
             st.plotly_chart(
-                chart_theme(fig),
+                themed_fig,
                 width="stretch",
                 theme=None,
             )
 
-            chart_sig = f"{selected_dataset_id}:{chart_type}:{sorted(chart_parameters.items())}"
+            chart_sig = f"{selected_dataset_id}:{selected_version}:{chart_type}:{sorted(chart_parameters.items())}:{len(dataframe)}:{len(dataframe.columns)}"
             if st.session_state.get("last_chart_sig") != chart_sig:
                 st.session_state["last_chart_sig"] = chart_sig
                 st.toast(f"{chart_type} updated.")
+
+            owner = st.session_state.get(SESSION_ACTIVITY_OWNER_KEY)
+            dedup_sigs = st.session_state.get(SESSION_ACTIVITY_DEDUP_KEY, set())
+            viz_dedup_key = f"viz:{chart_sig}"
+            scoped_viz_key = (
+                f"{owner[0]}:{owner[1]}:{viz_dedup_key}"
+                if owner
+                else None
+            )
+
+            if scoped_viz_key is None or scoped_viz_key not in dedup_sigs:
+                layout_title = ""
+                if getattr(fig.layout, "title", None) and getattr(fig.layout.title, "text", None):
+                    layout_title = str(fig.layout.title.text)
+                used_cols = []
+                for col_candidate in (x_column, y_column, chart_parameters.get("color")):
+                    if col_candidate and str(col_candidate) not in used_cols:
+                        used_cols.append(str(col_candidate))
+                if chart_type == "Heatmap" and isinstance(chart_parameters.get("columns"), list):
+                    used_cols = [str(c) for c in chart_parameters["columns"]]
+
+                if chart_type in ("Bar Chart", "Pie Chart"):
+                    agg_label = "Sum / Value" if y_column else "Record Count"
+                elif chart_type == "Histogram":
+                    agg_label = "Frequency Binning"
+                elif chart_type == "Box Plot":
+                    agg_label = "Quartiles & Median"
+                elif chart_type == "Heatmap":
+                    agg_label = "Pearson Correlation"
+                else:
+                    agg_label = "Direct Series"
+
+                viz_title = layout_title or f"{chart_type}: {', '.join(used_cols) or filename}"
+                viz_desc = get_chart_explanation(chart_type, x_column, y_column)
+                chart_png = render_plotly_figure_png(
+                    fig,
+                    chart_type=chart_type,
+                    fallback_title=viz_title,
+                )
+
+                record_session_activity(
+                    module="Visualization",
+                    operation_title=viz_title,
+                    operation_description=viz_desc,
+                    dataset_version=selected_version,
+                    dataset_id=selected_dataset_id,
+                    dataset_name=filename,
+                    selected_columns=used_cols,
+                    method=chart_type,
+                    parameters={
+                        "chart_type": chart_type,
+                        "x_column": str(x_column or ""),
+                        "y_column": str(y_column or ""),
+                        "aggregation": agg_label,
+                        **chart_parameters,
+                    },
+                    affected_rows=len(dataframe),
+                    affected_columns=len(used_cols),
+                    after_info={
+                        "records_used": len(dataframe),
+                        "chart_type": chart_type,
+                    },
+                    status="Successful",
+                    is_modification=False,
+                    chart_payload={
+                        "chart_title": viz_title,
+                        "chart_type": chart_type,
+                        "x_column": str(x_column or ""),
+                        "y_column": str(y_column or ""),
+                        "dataset_version": selected_version,
+                        "aggregation": agg_label,
+                        "records_used": len(dataframe),
+                        "filters_summary": (
+                            "Processed subset"
+                            if selected_version == "Processed (Session)"
+                            else "Full dataset version"
+                        ),
+                        "description": viz_desc,
+                        "image_bytes": chart_png,
+                    },
+                    dedup_key=viz_dedup_key,
+                )
 
             show_chart_explanation(
                 chart_type,
@@ -1183,10 +1285,38 @@ if chart_parameters:
             st.warning("The selected chart could not be generated.")
 
     except ValueError as error:
+        record_session_activity(
+            module="Visualization",
+            operation_title=f"{chart_type} Failed",
+            operation_description=f"Unable to generate {chart_type} on '{filename}'.",
+            dataset_version=selected_version,
+            dataset_id=selected_dataset_id,
+            dataset_name=filename,
+            selected_columns=[str(c) for c in (x_column, y_column) if c],
+            method=chart_type,
+            parameters=chart_parameters,
+            status="Failed",
+            error_details=str(error),
+            dedup_key=f"viz_err:{selected_dataset_id}:{selected_version}:{chart_type}:{error}",
+        )
         st.warning(str(error))
 
-    except Exception:
+    except Exception as error:
         logger.exception("Chart generation failed.")
+        record_session_activity(
+            module="Visualization",
+            operation_title=f"{chart_type} Failed",
+            operation_description=f"Unexpected error generating {chart_type} on '{filename}'.",
+            dataset_version=selected_version,
+            dataset_id=selected_dataset_id,
+            dataset_name=filename,
+            selected_columns=[str(c) for c in (x_column, y_column) if c],
+            method=chart_type,
+            parameters=chart_parameters,
+            status="Failed",
+            error_details=type(error).__name__,
+            dedup_key=f"viz_exc:{selected_dataset_id}:{selected_version}:{chart_type}:{type(error).__name__}",
+        )
         st.error(
             "Unable to generate this chart. Try different columns or chart settings."
         )
@@ -1219,6 +1349,9 @@ try:
             "csv",
             st.session_state.get("user_email", ""),
             False,
+            selected_version,
+            filename,
+            "Analysis CSV Downloaded",
         ),
     )
 

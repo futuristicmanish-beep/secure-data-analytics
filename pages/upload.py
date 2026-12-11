@@ -17,6 +17,7 @@ from services.file_service import (
     get_user_datasets,
     save_dataset,
 )
+from services.session_activity_service import record_session_activity
 
 
 user_id = require_login()
@@ -402,10 +403,34 @@ if uploaded_file is not None:
             f"File size exceeds the maximum allowed limit of "
             f"{MAX_FILE_SIZE / (1024 * 1024):.0f} MB."
         )
+        record_session_activity(
+            module="Upload",
+            operation_title="Upload Validation Failed",
+            operation_description=f"Rejected '{uploaded_file.name}': exceeds size limit.",
+            dataset_version="Original Uploaded",
+            dataset_name=uploaded_file.name,
+            method=uploaded_file.name.rsplit(".", 1)[-1].upper() if "." in uploaded_file.name else "UNKNOWN",
+            parameters={"file_size_bytes": len(file_bytes)},
+            status="Failed",
+            error_details="File size exceeds maximum limit.",
+            dedup_key=f"upload_err_size:{upload_version}:{uploaded_file.name}:{len(file_bytes)}",
+        )
 
     elif not file_bytes:
 
         st.error("The selected file is empty.")
+        record_session_activity(
+            module="Upload",
+            operation_title="Upload Validation Failed",
+            operation_description=f"Rejected '{uploaded_file.name}': empty file.",
+            dataset_version="Original Uploaded",
+            dataset_name=uploaded_file.name,
+            method=uploaded_file.name.rsplit(".", 1)[-1].upper() if "." in uploaded_file.name else "UNKNOWN",
+            parameters={"file_size_bytes": 0},
+            status="Failed",
+            error_details="Selected file is empty.",
+            dedup_key=f"upload_err_empty:{upload_version}:{uploaded_file.name}",
+        )
 
     else:
 
@@ -419,6 +444,43 @@ if uploaded_file is not None:
                 )
 
             st.success("File validation successful.")
+
+            preview_for_meta = analysis.get("preview")
+            detected_cols = (
+                [str(col) for col in preview_for_meta.columns]
+                if isinstance(preview_for_meta, pd.DataFrame)
+                else []
+            )
+            detected_dtypes = (
+                {str(col): str(preview_for_meta[col].dtype) for col in preview_for_meta.columns}
+                if isinstance(preview_for_meta, pd.DataFrame)
+                else {}
+            )
+            ext_label = str(analysis.get("extension", "")).upper()
+
+            record_session_activity(
+                module="Upload",
+                operation_title="Dataset Validated & Previewed",
+                operation_description=f"Validated {uploaded_file.name} ({analysis['row_count']:,} rows x {analysis['column_count']:,} columns)",
+                dataset_version="Original Uploaded",
+                dataset_name=uploaded_file.name,
+                selected_columns=detected_cols,
+                method=ext_label,
+                parameters={
+                    "file_format": ext_label,
+                    "file_size_bytes": int(analysis.get("file_size", len(file_bytes))),
+                    "detected_dtypes": detected_dtypes,
+                },
+                affected_rows=analysis["row_count"],
+                affected_columns=analysis["column_count"],
+                after_info={
+                    "rows": analysis["row_count"],
+                    "columns": analysis["column_count"],
+                    "file_size_bytes": int(analysis.get("file_size", len(file_bytes))),
+                },
+                status="Previewed",
+                dedup_key=f"upload_preview:{upload_version}:{uploaded_file.name}:{len(file_bytes)}",
+            )
 
 
             st.markdown(
@@ -544,6 +606,37 @@ if uploaded_file is not None:
                         result["dataset_id"]
                     )
 
+                    record_session_activity(
+                        module="Upload",
+                        operation_title="Dataset Uploaded",
+                        operation_description=(
+                            f"Uploaded {result['filename']} ({ext_label}, "
+                            f"{analysis['row_count']:,} rows x {analysis['column_count']:,} columns) "
+                            f"to secure GridFS storage."
+                        ),
+                        dataset_version="Original Uploaded",
+                        dataset_id=str(result["dataset_id"]),
+                        dataset_name=result["filename"],
+                        selected_columns=detected_cols,
+                        method=ext_label,
+                        parameters={
+                            "filename": result["filename"],
+                            "file_format": ext_label,
+                            "file_size_bytes": int(analysis.get("file_size", len(file_bytes))),
+                            "column_names": detected_cols,
+                            "detected_dtypes": detected_dtypes,
+                        },
+                        affected_rows=analysis["row_count"],
+                        affected_columns=analysis["column_count"],
+                        after_info={
+                            "rows": analysis["row_count"],
+                            "columns": analysis["column_count"],
+                            "missing_cells": total_missing,
+                            "file_size_bytes": int(analysis.get("file_size", len(file_bytes))),
+                        },
+                        status="Successful",
+                    )
+
                     st.session_state["upload_success_message"] = (
                         f"{result['filename']} uploaded successfully."
                     )
@@ -556,11 +649,33 @@ if uploaded_file is not None:
 
                 except ValueError as error:
 
+                    record_session_activity(
+                        module="Upload",
+                        operation_title="Dataset Upload Failed",
+                        operation_description=f"Upload rejected for '{uploaded_file.name}'.",
+                        dataset_version="Original Uploaded",
+                        dataset_name=uploaded_file.name,
+                        method=ext_label,
+                        parameters={"file_size_bytes": len(file_bytes)},
+                        status="Failed",
+                        error_details=str(error),
+                    )
                     st.error(str(error))
 
-                except Exception:
+                except Exception as error:
 
                     logging.exception("Dataset upload failed.")
+                    record_session_activity(
+                        module="Upload",
+                        operation_title="Dataset Upload Failed",
+                        operation_description=f"Internal error uploading '{uploaded_file.name}'.",
+                        dataset_version="Original Uploaded",
+                        dataset_name=uploaded_file.name,
+                        method=ext_label,
+                        parameters={"file_size_bytes": len(file_bytes)},
+                        status="Failed",
+                        error_details=type(error).__name__,
+                    )
 
                     st.error(
                         "Upload failed because of an internal error. "
@@ -569,11 +684,35 @@ if uploaded_file is not None:
 
         except ValueError as error:
 
+            record_session_activity(
+                module="Upload",
+                operation_title="Upload Validation Failed",
+                operation_description=f"Validation failed for '{uploaded_file.name}'.",
+                dataset_version="Original Uploaded",
+                dataset_name=uploaded_file.name,
+                method=uploaded_file.name.rsplit(".", 1)[-1].upper() if "." in uploaded_file.name else "UNKNOWN",
+                parameters={"file_size_bytes": len(file_bytes)},
+                status="Failed",
+                error_details=str(error),
+                dedup_key=f"upload_val_err:{upload_version}:{uploaded_file.name}:{len(file_bytes)}:{error}",
+            )
             st.error(str(error))
 
-        except Exception:
+        except Exception as error:
 
             logging.exception("Dataset processing failed.")
+            record_session_activity(
+                module="Upload",
+                operation_title="Upload Validation Failed",
+                operation_description=f"Unable to read '{uploaded_file.name}'.",
+                dataset_version="Original Uploaded",
+                dataset_name=uploaded_file.name,
+                method=uploaded_file.name.rsplit(".", 1)[-1].upper() if "." in uploaded_file.name else "UNKNOWN",
+                parameters={"file_size_bytes": len(file_bytes)},
+                status="Failed",
+                error_details=type(error).__name__,
+                dedup_key=f"upload_proc_err:{upload_version}:{uploaded_file.name}:{len(file_bytes)}",
+            )
 
             st.error(
                 "Unable to process this file. "

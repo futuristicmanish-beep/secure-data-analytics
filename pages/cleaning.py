@@ -33,6 +33,11 @@ from services.report_service import (
     record_report_export,
     sanitize_dataframe_for_export,
 )
+from services.session_activity_service import (
+    is_dataset_version_available,
+    mark_dataset_version_modified,
+    record_session_activity,
+)
 
 
 logger = logging.getLogger(__name__)
@@ -556,16 +561,30 @@ try:
 
                 if strategy == "constant" and not (fill_value or "").strip():
 
+                    record_session_activity(
+                        module="Cleaning",
+                        operation_title="Missing-Value Handling",
+                        operation_description="Constant missing-value replacement cancelled: no replacement value supplied.",
+                        dataset_version="Cleaned (Session)",
+                        dataset_id=dataset_id,
+                        dataset_name=filename,
+                        selected_columns=[str(c) for c in cleaned_df.columns if cleaned_df[c].isna().any()],
+                        method=strategy,
+                        status="Cancelled",
+                    )
                     st.error("Please enter a replacement value.")
 
                 else:
 
+                    before_na = int(cleaned_df.isna().sum().sum())
+                    before_rows = len(cleaned_df)
+                    affected_cols = [
+                        str(c) for c in cleaned_df.columns if cleaned_df[c].isna().any()
+                    ]
+
                     try:
 
                         with st.spinner("Applying missing-value cleaning..."):
-
-                            before_na = int(cleaned_df.isna().sum().sum())
-                            before_rows = len(cleaned_df)
 
                             updated_df = fill_missing_values(
                                 cleaned_df,
@@ -575,6 +594,27 @@ try:
 
                         if updated_df.empty:
 
+                            record_session_activity(
+                                module="Cleaning",
+                                operation_title="Missing-Value Handling",
+                                operation_description="Operation aborted because dropping missing rows would leave 0 rows.",
+                                dataset_version="Cleaned (Session)",
+                                dataset_id=dataset_id,
+                                dataset_name=filename,
+                                selected_columns=affected_cols,
+                                method=strategy,
+                                parameters={
+                                    "strategy": strategy,
+                                    "missing_before": before_na,
+                                },
+                                before_info={
+                                    "rows": before_rows,
+                                    "columns": len(cleaned_df.columns),
+                                    "missing_cells": before_na,
+                                },
+                                status="Failed",
+                                error_details="Dropping missing rows would leave an empty dataset.",
+                            )
                             st.warning(
                                 "Dropping all rows with missing values would leave 0 rows. "
                                 "Choose 'auto', 'mode', or 'constant' instead."
@@ -597,6 +637,41 @@ try:
 
                             st.session_state[history_state_key].append(step_note)
 
+                            mark_dataset_version_modified(dataset_id, "Cleaned (Session)", True)
+                            mark_dataset_version_modified(dataset_id, "Processed (Session)", False)
+
+                            record_session_activity(
+                                module="Cleaning",
+                                operation_title="Missing-Value Handling",
+                                operation_description=step_note,
+                                dataset_version="Cleaned (Session)",
+                                dataset_id=dataset_id,
+                                dataset_name=filename,
+                                selected_columns=affected_cols,
+                                method=strategy,
+                                parameters={
+                                    "strategy": strategy,
+                                    "replacement_value": fill_value.strip() if strategy == "constant" else strategy,
+                                    "missing_before": before_na,
+                                    "missing_handled": resolved_na,
+                                    "remaining_missing": after_na,
+                                },
+                                affected_rows=removed_rows if strategy == "drop" else resolved_na,
+                                affected_columns=len(affected_cols),
+                                before_info={
+                                    "rows": before_rows,
+                                    "columns": len(cleaned_df.columns),
+                                    "missing_cells": before_na,
+                                },
+                                after_info={
+                                    "rows": len(updated_df),
+                                    "columns": len(updated_df.columns),
+                                    "missing_cells": after_na,
+                                },
+                                status="Successful",
+                                is_modification=True,
+                            )
+
                             st.session_state.pop(
                                 f"processing_dataframe_{dataset_id}",
                                 None,
@@ -615,12 +690,38 @@ try:
 
                     except ValueError as error:
 
+                        record_session_activity(
+                            module="Cleaning",
+                            operation_title="Missing-Value Handling",
+                            operation_description=f"Failed missing-value cleaning using '{strategy}'.",
+                            dataset_version="Cleaned (Session)",
+                            dataset_id=dataset_id,
+                            dataset_name=filename,
+                            selected_columns=affected_cols,
+                            method=strategy,
+                            parameters={"strategy": strategy, "missing_before": before_na},
+                            status="Failed",
+                            error_details=str(error),
+                        )
                         st.warning(str(error))
 
-                    except Exception:
+                    except Exception as error:
 
                         logger.exception(
                             "Missing-value cleaning failed."
+                        )
+                        record_session_activity(
+                            module="Cleaning",
+                            operation_title="Missing-Value Handling",
+                            operation_description=f"Error during missing-value cleaning ('{strategy}').",
+                            dataset_version="Cleaned (Session)",
+                            dataset_id=dataset_id,
+                            dataset_name=filename,
+                            selected_columns=affected_cols,
+                            method=strategy,
+                            parameters={"strategy": strategy, "missing_before": before_na},
+                            status="Failed",
+                            error_details=type(error).__name__,
                         )
 
                         st.error(
@@ -670,15 +771,18 @@ try:
                 type="primary",
             ):
 
+                before_rows = len(cleaned_df)
+                before_dups = len(duplicate_df)
+
                 try:
 
                     with st.spinner("Removing duplicate rows..."):
 
-                        before_rows = len(cleaned_df)
                         updated_df = remove_duplicate_rows(
                             cleaned_df
                         )
                         removed_count = max(before_rows - len(updated_df), 0)
+                        remaining_dups = int(updated_df.duplicated().sum())
 
                     step_note = f"Removed {removed_count:,} duplicate row(s)"
 
@@ -687,6 +791,31 @@ try:
                     )
 
                     st.session_state[history_state_key].append(step_note)
+
+                    mark_dataset_version_modified(dataset_id, "Cleaned (Session)", True)
+                    mark_dataset_version_modified(dataset_id, "Processed (Session)", False)
+
+                    record_session_activity(
+                        module="Cleaning",
+                        operation_title="Duplicate Row Removal",
+                        operation_description=step_note,
+                        dataset_version="Cleaned (Session)",
+                        dataset_id=dataset_id,
+                        dataset_name=filename,
+                        selected_columns=[str(c) for c in cleaned_df.columns],
+                        method="drop_duplicates",
+                        parameters={
+                            "duplicates_detected": before_dups,
+                            "duplicates_removed": removed_count,
+                            "remaining_duplicates": remaining_dups,
+                        },
+                        affected_rows=removed_count,
+                        affected_columns=len(cleaned_df.columns),
+                        before_info={"rows": before_rows, "duplicates": before_dups},
+                        after_info={"rows": len(updated_df), "duplicates": remaining_dups},
+                        status="Successful",
+                        is_modification=True,
+                    )
 
                     st.session_state.pop(
                         f"processing_dataframe_{dataset_id}",
@@ -706,12 +835,34 @@ try:
 
                 except ValueError as error:
 
+                    record_session_activity(
+                        module="Cleaning",
+                        operation_title="Duplicate Row Removal",
+                        operation_description="Duplicate removal validation failed.",
+                        dataset_version="Cleaned (Session)",
+                        dataset_id=dataset_id,
+                        dataset_name=filename,
+                        method="drop_duplicates",
+                        status="Failed",
+                        error_details=str(error),
+                    )
                     st.warning(str(error))
 
-                except Exception:
+                except Exception as error:
 
                     logger.exception(
                         "Duplicate-row removal failed."
+                    )
+                    record_session_activity(
+                        module="Cleaning",
+                        operation_title="Duplicate Row Removal",
+                        operation_description="Error during duplicate removal.",
+                        dataset_version="Cleaned (Session)",
+                        dataset_id=dataset_id,
+                        dataset_name=filename,
+                        method="drop_duplicates",
+                        status="Failed",
+                        error_details=type(error).__name__,
                     )
 
                     st.error("Unable to remove duplicate rows.")
@@ -756,6 +907,8 @@ if st.button(
     type="primary",
 ):
 
+    original_dtype = str(cleaned_df[selected_column].dtype)
+
     try:
 
         with st.spinner("Converting column data type..."):
@@ -766,11 +919,41 @@ if st.button(
                 target_type,
             )
 
-        step_note = f"Converted column '{selected_column}' to {target_type}"
+        new_dtype = str(updated_df[selected_column].dtype)
+        converted_values = int(updated_df[selected_column].notna().sum())
+
+        step_note = f"Converted column '{selected_column}' from {original_dtype} to {target_type} ({new_dtype})"
 
         st.session_state[dataset_state_key] = updated_df.copy()
 
         st.session_state[history_state_key].append(step_note)
+
+        mark_dataset_version_modified(dataset_id, "Cleaned (Session)", True)
+        mark_dataset_version_modified(dataset_id, "Processed (Session)", False)
+
+        record_session_activity(
+            module="Preprocessing",
+            operation_title="Column Data Type Conversion",
+            operation_description=step_note,
+            dataset_version="Cleaned (Session)",
+            dataset_id=dataset_id,
+            dataset_name=filename,
+            selected_columns=[str(selected_column)],
+            method=f"cast_to_{target_type}",
+            parameters={
+                "column": str(selected_column),
+                "original_type": original_dtype,
+                "target_type": target_type,
+                "resulting_type": new_dtype,
+                "converted_values": converted_values,
+            },
+            affected_rows=converted_values,
+            affected_columns=1,
+            before_info={"dtype": original_dtype, "rows": len(cleaned_df)},
+            after_info={"dtype": new_dtype, "rows": len(updated_df)},
+            status="Successful",
+            is_modification=True,
+        )
 
         st.session_state.pop(
             f"processing_dataframe_{dataset_id}",
@@ -790,11 +973,37 @@ if st.button(
 
     except ValueError as error:
 
+        record_session_activity(
+            module="Preprocessing",
+            operation_title="Column Data Type Conversion",
+            operation_description=f"Failed converting '{selected_column}' ({original_dtype}) to {target_type}.",
+            dataset_version="Cleaned (Session)",
+            dataset_id=dataset_id,
+            dataset_name=filename,
+            selected_columns=[str(selected_column)],
+            method=f"cast_to_{target_type}",
+            parameters={"column": str(selected_column), "original_type": original_dtype, "target_type": target_type},
+            status="Failed",
+            error_details=str(error),
+        )
         st.warning(str(error))
 
-    except Exception:
+    except Exception as error:
 
         logger.exception("Column type conversion failed.")
+        record_session_activity(
+            module="Preprocessing",
+            operation_title="Column Data Type Conversion",
+            operation_description=f"Error converting '{selected_column}' to {target_type}.",
+            dataset_version="Cleaned (Session)",
+            dataset_id=dataset_id,
+            dataset_name=filename,
+            selected_columns=[str(selected_column)],
+            method=f"cast_to_{target_type}",
+            parameters={"column": str(selected_column), "original_type": original_dtype, "target_type": target_type},
+            status="Failed",
+            error_details=type(error).__name__,
+        )
 
         st.error(
             "Unable to convert this column. "
@@ -920,6 +1129,12 @@ try:
 
     safe_file_stem = Path(filename).stem or "dataset"
 
+    active_export_version = (
+        "Cleaned (Session)"
+        if is_dataset_version_available(dataset_id, "Cleaned (Session)")
+        else "Original Uploaded"
+    )
+
     st.download_button(
         label="⬇ Download Cleaned CSV",
         data=csv_bytes,
@@ -935,6 +1150,9 @@ try:
             "csv",
             st.session_state.get("user_email", ""),
             False,
+            active_export_version,
+            filename,
+            "Cleaned CSV Downloaded",
         ),
     )
 
@@ -957,6 +1175,22 @@ if st.button(
     st.session_state[dataset_state_key] = original_df.copy()
 
     st.session_state[history_state_key] = []
+
+    mark_dataset_version_modified(dataset_id, "Cleaned (Session)", False)
+    mark_dataset_version_modified(dataset_id, "Processed (Session)", False)
+
+    record_session_activity(
+        module="Cleaning",
+        operation_title="Reset Cleaning Changes",
+        operation_description=f"Reset cleaned dataset '{filename}' back to Original Uploaded.",
+        dataset_version="Original Uploaded",
+        dataset_id=dataset_id,
+        dataset_name=filename,
+        method="reset",
+        after_info={"rows": len(original_df), "columns": len(original_df.columns)},
+        status="Successful",
+        is_modification=False,
+    )
 
     st.session_state.pop(
         f"processing_dataframe_{dataset_id}",

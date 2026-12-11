@@ -1,3 +1,4 @@
+
 import logging
 
 import streamlit as st
@@ -83,12 +84,12 @@ def get_database():
     """
 
     client = None
+    failure_stage = "reading MongoDB configuration"
 
     try:
-
-
         uri, database_name = _get_mongodb_configuration()
 
+        failure_stage = "creating MongoDB client"
 
         client = MongoClient(
             uri,
@@ -100,11 +101,13 @@ def get_database():
             tz_aware=True,
         )
 
+        failure_stage = "testing MongoDB connection"
 
         client.admin.command("ping")
 
         database = client[database_name]
 
+        failure_stage = "creating users indexes"
 
         database["users"].create_index(
             "username",
@@ -116,6 +119,7 @@ def get_database():
             unique=True,
         )
 
+        failure_stage = "creating datasets index"
 
         database["datasets"].create_index(
             [
@@ -124,8 +128,11 @@ def get_database():
             ]
         )
 
+        failure_stage = "checking duplicate datasets"
 
         check_dataset_duplicates(database)
+
+        failure_stage = "creating unique dataset index"
 
         database["datasets"].create_index(
             [
@@ -135,6 +142,7 @@ def get_database():
             unique=True,
         )
 
+        failure_stage = "creating activity logs index"
 
         database["activity_logs"].create_index(
             [
@@ -149,7 +157,6 @@ def get_database():
 
     except Exception as error:
 
-
         if client is not None:
             try:
                 client.close()
@@ -157,7 +164,8 @@ def get_database():
                 pass
 
         logger.error(
-            "MongoDB initialization failed. Error type: %s",
+            "MongoDB initialization failed during: %s. Error type: %s.",
+            failure_stage,
             type(error).__name__,
         )
 

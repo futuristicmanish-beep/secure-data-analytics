@@ -16,3 +16,8 @@ __pycache__/
 # OS / editor artifacts
 .DS_Store
 Thumbs.db
+
+# Node and Playwright generated artifacts
+node_modules/
+predeployment_tests/playwright-report/
+predeployment_tests/test-results/
